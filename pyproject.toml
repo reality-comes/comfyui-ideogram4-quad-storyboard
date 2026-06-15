@@ -1,0 +1,16 @@
+[project]
+name = "comfyui-ideogram4-quad"
+description = "Ideogram 4 quad keyframe, per-panel inpaint, and timed keyframe-release nodes for ComfyUI."
+version = "1.0.0"
+license = { file = "LICENSE" }
+authors = [{ name = "reality-comes" }]
+dependencies = []
+requires-python = ">=3.10"
+
+[project.urls]
+Repository = "https://github.com/reality-comes/comfyui-ideogram4-quad"
+
+[tool.comfy]
+PublisherId = "<your-publisher-id>"
+DisplayName = "Ideogram 4 Quad"
+# Icon = "https://example.com/icon.png"   # optional, <= 800x400, svg/png/jpg/gif
