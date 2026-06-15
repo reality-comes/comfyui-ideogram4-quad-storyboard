@@ -1,4 +1,4 @@
-# ComfyUI Ideogram 4 Quad
+# ComfyUI Ideogram 4 Quad Storyboard
 
 Nodes for building, masking, and sampling 2×2 "quad" keyframe canvases with
 Ideogram 4 in ComfyUI. Composite reference images into the four panels of a quad
@@ -7,7 +7,7 @@ panel, and release a panel to free generation after a set number of steps.
 
 ## Nodes
 
-### Ideogram 4 Quad Keyframe (v2) — `Ideogram4QuadKeyframeV2`
+### Ideogram 4 Quad Keyframe — `Ideogram4QuadKeyframe`
 Position-centric quad keyframe builder.
 
 - Connect up to **4 reference images** (`image_1`…`image_4`) and **4 masks**
@@ -42,8 +42,25 @@ Crops the four finished panels back out of the rendered canvas (matching the
 keyframe node's margin/gutter geometry), returning each panel plus a 4-image
 batch.
 
-### Ideogram 4 Quad Keyframe (legacy) — `Ideogram4QuadKeyframe`
-The original image-centric keyframe node, kept for backwards compatibility.
+### Ideogram 4 Quad Layout — `Ideogram4QuadLayout`
+Single source of truth for the quad geometry. Set width / height / frame size /
+gutter / margin once; outputs a `QUAD_LAYOUT` (with per-cell bounding boxes) plus
+the raw geometry ints to drive the Keyframe, Split, Scheduler, and Prompt Builder.
+
+### Ideogram 4 Quad Reference — `Ideogram4QuadSubject`
+A reusable reference entity — a subject (character), location (setting), or object
+(prop). Define once and wire it into every frame it appears in; connect an image to
+auto-extract its dominant colors as a palette.
+
+### Ideogram 4 Quad Frame — `Ideogram4QuadFrame`
+One storyboard frame: a target panel, an action/shot description, and the cast
+(up to 3 Reference nodes wired in).
+
+### Ideogram 4 Quad Prompt Builder — `Ideogram4QuadPromptBuilder`
+Assembles the Ideogram 4 quad JSON prompt from a layout + up to four frames.
+Consistency is enforced **per subject**: a character is established on first
+appearance and stamped "the EXACT SAME …" on every later panel, so multiple
+subjects can recur in different combinations and each stays locked.
 
 ## Installation
 
@@ -51,7 +68,7 @@ Clone into your ComfyUI `custom_nodes` directory:
 
 ```bash
 cd ComfyUI/custom_nodes
-git clone https://github.com/reality-comes/comfyui-ideogram4-quad
+git clone https://github.com/reality-comes/comfyui-ideogram4-quad-storyboard
 ```
 
 Then restart ComfyUI. The nodes appear under the **image/ideogram4** category.

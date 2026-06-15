@@ -3,7 +3,6 @@ import torch.nn.functional as F
 import comfy.utils
 
 # 2x2 quad positions -> (column, row)
-POSITIONS = ["none", "top-left", "top-right", "bottom-left", "bottom-right"]
 _COLROW = {
     "top-left": (0, 0),
     "top-right": (1, 0),
@@ -36,109 +35,6 @@ def _resize_mask(mask, w, h, mode):
     crop = "center" if mode == "crop" else "disabled"
     s = comfy.utils.common_upscale(s, w, h, "bilinear", crop)
     return s[0, 0]  # [h,w]
-
-
-class Ideogram4QuadKeyframe:
-    """
-    Composite up to 3 reference images into a 2x2 quad canvas and emit a noise mask
-    that locks those frames during sampling.
-
-    canvas     -> VAEEncode -> (latent)
-    noise_mask -> SetLatentNoiseMask (mask=0 => frozen/keyframe, mask=1 => generate)
-
-    Layout: an outer `margin` on every edge and a single shared `gutter` between the
-    two columns/rows, so the canvas should be
-        width  = 2*frame_width  + gutter + 2*margin
-        height = 2*frame_height + gutter + 2*margin
-    """
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "width": ("INT", {"default": 2656, "min": 16, "max": 16384, "step": 16}),
-                "height": ("INT", {"default": 1504, "min": 16, "max": 16384, "step": 16}),
-                "frame_width": ("INT", {"default": 1280, "min": 16, "max": 16384, "step": 16}),
-                "frame_height": ("INT", {"default": 704, "min": 16, "max": 16384, "step": 16}),
-                "gutter": ("INT", {"default": 32, "min": 0, "max": 1024, "step": 16}),
-                "margin": ("INT", {"default": 32, "min": 0, "max": 1024, "step": 16}),
-                "background": (["gray", "black", "white"],),
-                "fit": (["crop", "stretch"],),
-                "mask_feather": ("INT", {"default": 0, "min": 0, "max": 256, "step": 1}),
-            },
-            "optional": {
-                "image_1": ("IMAGE",),
-                "frame_1": (POSITIONS, {"default": "top-left"}),
-                "image_2": ("IMAGE",),
-                "frame_2": (POSITIONS, {"default": "none"}),
-                "image_3": ("IMAGE",),
-                "frame_3": (POSITIONS, {"default": "none"}),
-                "lock_gutters": ("BOOLEAN", {"default": False}),
-                "denoise_1": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05}),
-                "denoise_2": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05}),
-                "denoise_3": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05}),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE", "MASK")
-    RETURN_NAMES = ("canvas", "noise_mask")
-    FUNCTION = "build"
-    CATEGORY = "image/ideogram4"
-    DESCRIPTION = (
-        "Composite up to 3 reference images into a 2x2 quad canvas (outer margin + "
-        "shared gutter) and emit a noise mask (0=frozen keyframe, 1=generate). Feed "
-        "canvas->VAEEncode and noise_mask->SetLatentNoiseMask to lock keyframes."
-    )
-
-    def build(self, width, height, frame_width, frame_height, gutter, margin, background,
-              fit, mask_feather, image_1=None, frame_1="none", image_2=None, frame_2="none",
-              image_3=None, frame_3="none", lock_gutters=False,
-              denoise_1=0.0, denoise_2=0.0, denoise_3=0.0):
-        bg = _BG[background]
-        canvas = torch.full((1, height, width, 3), bg, dtype=torch.float32)
-
-        # place references, remembering each cell's denoise (0 = hard lock, >0 = soft seed)
-        ref_denoise = {}
-        for img, frame, dn in ((image_1, frame_1, denoise_1),
-                               (image_2, frame_2, denoise_2),
-                               (image_3, frame_3, denoise_3)):
-            if img is None or frame == "none":
-                continue
-            x, y = _frame_xy(frame, frame_width, frame_height, gutter, margin)
-            fw = min(frame_width, width - x)
-            fh = min(frame_height, height - y)
-            if fw <= 0 or fh <= 0:
-                continue
-            r = _resize(img, frame_width, frame_height, fit).to(canvas.dtype)
-            canvas[:, y:y + fh, x:x + fw, :] = r[:, :fh, :fw, :]
-            ref_denoise[frame] = float(dn)
-
-        def _set_cell(m, pos, val):
-            x, y = _frame_xy(pos, frame_width, frame_height, gutter, margin)
-            fw = min(frame_width, width - x)
-            fh = min(frame_height, height - y)
-            if fw > 0 and fh > 0:
-                m[:, y:y + fh, x:x + fw] = val
-
-        if lock_gutters:
-            # Lock gutters/margins; reference cells use their denoise, open cells generate (=1).
-            mask = torch.zeros((1, height, width), dtype=torch.float32)
-            for pos in _ORDER:
-                _set_cell(mask, pos, ref_denoise.get(pos, 1.0))
-        else:
-            # Generate everywhere except reference cells, which use their denoise.
-            mask = torch.ones((1, height, width), dtype=torch.float32)
-            for pos, dn in ref_denoise.items():
-                _set_cell(mask, pos, dn)
-
-        if mask_feather > 0:
-            k = mask_feather * 2 + 1
-            m = mask.unsqueeze(1)
-            m = F.pad(m, (mask_feather,) * 4, mode="replicate")
-            m = F.avg_pool2d(m, kernel_size=k, stride=1, padding=0)
-            mask = m.squeeze(1).clamp(0.0, 1.0)
-
-        return (canvas, mask)
 
 
 class Ideogram4QuadSplit:
@@ -190,9 +86,9 @@ class Ideogram4QuadSplit:
         return (crops[0], crops[1], crops[2], crops[3], all_frames)
 
 
-class Ideogram4QuadKeyframeV2:
+class Ideogram4QuadKeyframe:
     """
-    Position-centric version of Ideogram4QuadKeyframe.
+    Position-centric quad keyframe builder.
 
     You connect up to four reference images (image_1..image_4) and then, for each
     of the four panels, choose which image it shows and how much to denoise it:
@@ -486,13 +382,11 @@ class Ideogram4QuadKeyframeRelease:
 
 NODE_CLASS_MAPPINGS = {
     "Ideogram4QuadKeyframe": Ideogram4QuadKeyframe,
-    "Ideogram4QuadKeyframeV2": Ideogram4QuadKeyframeV2,
     "Ideogram4QuadKeyframeRelease": Ideogram4QuadKeyframeRelease,
     "Ideogram4QuadSplit": Ideogram4QuadSplit,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "Ideogram4QuadKeyframe": "Ideogram 4 Quad Keyframe",
-    "Ideogram4QuadKeyframeV2": "Ideogram 4 Quad Keyframe (v2)",
     "Ideogram4QuadKeyframeRelease": "Ideogram 4 Quad Keyframe Release",
     "Ideogram4QuadSplit": "Ideogram 4 Quad Split",
 }
